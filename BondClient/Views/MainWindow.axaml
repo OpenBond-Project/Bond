@@ -5,6 +5,7 @@
                  xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
                  xmlns:vm="using:Bond.ViewModels"
                  xmlns:models="using:Bond.Models"
+                 xmlns:api="using:Bond.Services.Api"
                  xmlns:pages="using:Bond.Views.Pages"
                  xmlns:controls="using:Bond.Views.Controls"
                  x:DataType="vm:MainWindowViewModel"
@@ -510,7 +511,7 @@
                     Background="{DynamicResource BondSurface}"
                     BorderBrush="{DynamicResource BondBorder}" BorderThickness="1"
                     CornerRadius="12" ClipToBounds="True">
-                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
                     <!-- 头部：标题 + 摘要 + 刷新/关闭 -->
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="16,12,10,10">
                         <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
@@ -536,8 +537,58 @@
                     </Grid>
                     <Border Grid.Row="1" Height="1" Background="{DynamicResource BondBorder}" />
 
+                    <!-- 添加好友：搜索用户名/昵称，结果直接发申请 -->
+                    <Border Grid.Row="2" Padding="12,8"
+                            BorderThickness="0,0,0,1"
+                            BorderBrush="{DynamicResource BondBorder}">
+                        <StackPanel Spacing="6">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBox Text="{Binding FriendSearchKeyword}"
+                                         PlaceholderText="搜索用户名或昵称"
+                                         MinHeight="30" Padding="8,4" FontSize="12"
+                                         VerticalContentAlignment="Center" />
+                                <Button Grid.Column="1" Classes="soft" Margin="6,0,0,0"
+                                        Padding="12,4" MinHeight="30"
+                                        Command="{Binding SearchFriendsCommand}">
+                                    <TextBlock Text="搜索" FontSize="11.5" />
+                                </Button>
+                            </Grid>
+                            <TextBlock Text="{Binding FriendSearchError}"
+                                       IsVisible="{Binding HasFriendSearchError}"
+                                       FontSize="11" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource BondError}" />
+                            <ItemsControl ItemsSource="{Binding FriendSearchResults}"
+                                          IsVisible="{Binding HasFriendSearchResults}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="api:UserSearchDto">
+                                        <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                                            <StackPanel Spacing="1" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding DisplayName}"
+                                                           FontSize="12.5"
+                                                           Foreground="{DynamicResource BondPrimary}" />
+                                                <TextBlock Text="{Binding Username}"
+                                                           FontSize="10.5"
+                                                           Foreground="{DynamicResource BondTertiary}" />
+                                            </StackPanel>
+                                            <Button Grid.Column="1" Classes="soft"
+                                                    Padding="10,3" MinHeight="26"
+                                                    Command="{ReflectionBinding $parent[Window].DataContext.AddFriendCommand}"
+                                                    CommandParameter="{Binding}">
+                                                <TextBlock Text="添加" FontSize="11" />
+                                            </Button>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Text="没有找到可添加的用户"
+                                       IsVisible="{Binding ShowFriendSearchEmpty}"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource BondTertiary}" />
+                        </StackPanel>
+                    </Border>
+
                     <!-- 正文：错误条 + 列表 / 加载 / 空态 -->
-                    <Grid Grid.Row="2" RowDefinitions="Auto,*">
+                    <Grid Grid.Row="3" RowDefinitions="Auto,*">
                         <Border Grid.Row="0" IsVisible="{Binding HasInboxError}"
                                 Margin="12,8,12,0" Padding="10,8" CornerRadius="8"
                                 Background="{DynamicResource BondAccentSoft}"
@@ -643,7 +694,7 @@
                         </Panel>
                     </Grid>
 
-                    <Border Grid.Row="3" BorderThickness="0,1,0,0"
+                    <Border Grid.Row="4" BorderThickness="0,1,0,0"
                             BorderBrush="{DynamicResource BondBorder}" Padding="16,9">
                         <TextBlock Text="同意好友申请后可在「消息 → 发起会话」里私聊；接受邀请后工作区立即出现"
                                    FontSize="10.5" TextWrapping="Wrap"

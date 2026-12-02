@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using Bond.Models;
+using Bond.Services.Api;
 
 namespace Bond.Services;
 
@@ -558,6 +559,14 @@ public sealed partial class DemoBondStore :
         Dismiss(item);
         return Task.FromResult<string?>(null);
     }
+
+    /// <summary>Demo 模式没有服务端用户目录：不返回可添加用户。</summary>
+    public Task<IReadOnlyList<UserSearchDto>> SearchUsersAsync(string keyword, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<UserSearchDto>>([]);
+
+    /// <summary>Demo 模式没有服务端好友关系：直接提示不可用。</summary>
+    public Task<string?> SendFriendRequestAsync(long toUserId, string? message, CancellationToken ct = default)
+        => Task.FromResult<string?>("演示模式不支持添加好友");
 
     // ── ISessionService ─────────────────────────────────────────
     private string _deviceName = Environment.MachineName;

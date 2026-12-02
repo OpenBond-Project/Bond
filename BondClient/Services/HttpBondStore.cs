@@ -1380,6 +1380,27 @@ public sealed partial class HttpBondStore :
     /// <summary>同 <see cref="FromMillis"/>，但缺值时回退到当前时间（聊天时间戳只需要本地 DateTime）。</summary>
     internal static DateTime FromMillisOrNow(long? millis) => FromMillis(millis)?.LocalDateTime ?? DateTime.Now;
 
+    public async Task<IReadOnlyList<UserSearchDto>> SearchUsersAsync(string keyword, CancellationToken ct = default)
+    {
+        var q = (keyword ?? "").Trim();
+        if (q.Length == 0) return Array.Empty<UserSearchDto>();
+
+        var result = await _api
+            .GetAsync<List<UserSearchDto>>($"/api/friends/search?q={Uri.EscapeDataString(q)}")
+            .ConfigureAwait(false);
+        return result?.Data ?? (IReadOnlyList<UserSearchDto>)Array.Empty<UserSearchDto>();
+    }
+
+    public async Task<string?> SendFriendRequestAsync(long toUserId, string? message, CancellationToken ct = default)
+    {
+        var result = await _api
+            .PostAsync<object>("/api/friends/request", new { toUserId, message })
+            .ConfigureAwait(false);
+        return result?.IsOk == true
+            ? null
+            : LoadRetry.Humanize(result?.Message ?? _api.LastError ?? "发送好友申请失败", "发送好友申请失败，请稍后重试");
+    }
+
     private async Task RefreshInboxAsync()
     {
         var requests = await _api.GetAsync<List<FriendRequestDto>>("/api/friends/requests").ConfigureAwait(false);

@@ -1,7 +1,9 @@
 using System;
+using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using Bond.Models;
 using Bond.Services;
+using Bond.Services.Api;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -25,6 +27,27 @@ public partial class MainWindowViewModel
     private bool _inboxRefreshing;
     private bool _inboxBusy;
     private DateTime _inboxAutoRefreshAt = DateTime.MinValue;
+
+    [ObservableProperty]
+    private string _friendSearchKeyword = "";
+
+    [ObservableProperty]
+    private bool _isFriendSearching;
+
+    [ObservableProperty]
+    private string? _friendSearchError;
+
+    public ObservableCollection<UserSearchDto> FriendSearchResults { get; } = [];
+
+    public bool HasFriendSearchResults => FriendSearchResults.Count > 0;
+
+    public bool HasFriendSearchError => !string.IsNullOrWhiteSpace(FriendSearchError);
+
+    public bool ShowFriendSearchEmpty =>
+        !IsFriendSearching
+        && !HasFriendSearchError
+        && !string.IsNullOrWhiteSpace(FriendSearchKeyword)
+        && FriendSearchResults.Count == 0;
 
     /// <summary>面板是否展开（点遮罩 / Esc / 再点按钮关闭）。</summary>
     [ObservableProperty]
@@ -205,6 +228,64 @@ public partial class MainWindowViewModel
             _inboxBusy = false;
             RaiseInboxState();
         }
+    }
+
+    [RelayCommand]
+    private async Task SearchFriendsAsync()
+    {
+        var keyword = (FriendSearchKeyword ?? "").Trim();
+        FriendSearchError = null;
+        FriendSearchResults.Clear();
+
+        if (keyword.Length == 0)
+        {
+            RaiseFriendSearchState();
+            return;
+        }
+
+        IsFriendSearching = true;
+        RaiseFriendSearchState();
+        try
+        {
+            var results = await Inbox.SearchUsersAsync(keyword).ConfigureAwait(true);
+            foreach (var user in results)
+                FriendSearchResults.Add(user);
+        }
+        catch (Exception ex)
+        {
+            FriendSearchError = "搜索失败：" + ex.Message;
+        }
+        finally
+        {
+            IsFriendSearching = false;
+            RaiseFriendSearchState();
+        }
+    }
+
+    [RelayCommand]
+    private async Task AddFriendAsync(UserSearchDto? user)
+    {
+        if (user is null) return;
+
+        FriendSearchError = null;
+        var error = await Inbox.SendFriendRequestAsync(user.Id, null).ConfigureAwait(true);
+        if (error is not null)
+        {
+            FriendSearchError = error;
+            RaiseFriendSearchState();
+            return;
+        }
+
+        FriendSearchResults.Remove(user);
+        RaiseFriendSearchState();
+        await RefreshInboxAsync(showLoading: false).ConfigureAwait(true);
+    }
+
+    private void RaiseFriendSearchState()
+    {
+        OnPropertyChanged(nameof(HasFriendSearchResults));
+        OnPropertyChanged(nameof(HasFriendSearchError));
+        OnPropertyChanged(nameof(ShowFriendSearchEmpty));
     }
 
     /// <summary>计数 / 空态 / 摘要统一通知（列表变化、加载态、错误态都会走到这里）。</summary>

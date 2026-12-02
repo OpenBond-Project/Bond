@@ -637,6 +637,12 @@ public interface IInboxService
 
     /// <summary>忽略/拒绝一条事项；成功返回 null，失败返回可直接展示的原因。</summary>
     Task<string?> RejectAsync(InboxItem item, CancellationToken ct = default);
+
+    /// <summary>搜索可添加的用户（服务端已排除自己/好友/已拉黑）。</summary>
+    Task<IReadOnlyList<Bond.Services.Api.UserSearchDto>> SearchUsersAsync(string keyword, CancellationToken ct = default);
+
+    /// <summary>发送好友申请；成功返回 null，失败返回可直接展示的原因。</summary>
+    Task<string?> SendFriendRequestAsync(long toUserId, string? message, CancellationToken ct = default);
 }
 
 /// <summary>缩略图：带鉴权拉取 + 内存 LRU + 并发限制 + 204 回退。</summary>

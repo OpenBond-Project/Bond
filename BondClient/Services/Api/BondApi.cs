@@ -295,6 +295,17 @@ public class FriendRequestDto
     [JsonPropertyName("createdAt")] public long? CreatedAt { get; set; }
 }
 
+public class UserSearchDto
+{
+    [JsonPropertyName("id")] public long Id { get; set; }
+    [JsonPropertyName("username")] public string Username { get; set; } = "";
+    [JsonPropertyName("nickname")] public string Nickname { get; set; } = "";
+    [JsonPropertyName("avatarUrl")] public string? AvatarUrl { get; set; }
+
+    [JsonIgnore]
+    public string DisplayName => string.IsNullOrWhiteSpace(Nickname) ? Username : Nickname;
+}
+
 public class InvitationDto
 {
     [JsonPropertyName("id")] public long Id { get; set; }
