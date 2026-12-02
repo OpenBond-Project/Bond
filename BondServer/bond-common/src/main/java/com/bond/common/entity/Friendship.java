@@ -14,6 +14,7 @@ public class Friendship {
     private Long requesterId;
     private Long addresseeId;
     private Integer status;
+    private String message;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

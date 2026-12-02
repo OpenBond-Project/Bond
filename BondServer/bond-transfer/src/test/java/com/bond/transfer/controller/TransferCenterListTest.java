@@ -68,13 +68,13 @@ class TransferCenterListTest {
                 .andExpect(content().string(containsString("\"progressBytes\":50")));
 
         verify(transferService, times(1)).listTasksPaged(USER, null, 2, 1, 2);
-        verify(transferService, times(0)).listTasks(USER, null);
+        verify(transferService, times(0)).listTasks(USER, null, null);
     }
 
     @Test
     @DisplayName("不传 page 时保持旧行为：data 为数组（老客户端兼容）")
     void listWithoutPageKeepsLegacyArray() throws Exception {
-        when(transferService.listTasks(USER, "up")).thenReturn(List.of(task(8L, "b.zip", 2048L, 1024L)));
+        when(transferService.listTasks(USER, "up", null)).thenReturn(List.of(task(8L, "b.zip", 2048L, 1024L)));
 
         mvc.perform(get("/api/transfer/tasks")
                         .header("X-User-Id", USER)

@@ -72,6 +72,29 @@ public class TransferService {
     public TransferTaskDTO createTask(Long senderId, Long receiverId, Long senderDeviceId,
                                       Long receiverDeviceId, String fileName, long fileSize,
                                       int chunkSize, String encryptedKey, String transferType) {
+        String safeFileName = sanitizeFileName(fileName);
+        // 设备必须属于声明的用户，避免用任意设备 ID 把任务投递到他人设备。
+        if (senderDeviceId != null) {
+            Device senderDevice = deviceMapper.selectById(senderDeviceId);
+            if (senderDevice == null || !senderId.equals(senderDevice.getUserId())) {
+                throw new BusinessException(403, "发送设备不属于当前用户");
+            }
+        }
+        if (receiverDeviceId != null) {
+            Device receiverDevice = deviceMapper.selectById(receiverDeviceId);
+            if (receiverDevice == null) {
+                throw new BusinessException(404, "接收设备不存在");
+            }
+            if (receiverId == null) {
+                receiverId = receiverDevice.getUserId();
+            } else if (!receiverId.equals(receiverDevice.getUserId())) {
+                throw new BusinessException(403, "接收设备不属于指定接收方");
+            }
+        }
+        if (receiverId == null) {
+            throw new BusinessException(400, "接收方不能为空");
+        }
+
         // 单文件上限由 sender 档位决定；档位未给（0=不限）时回退配置
         Entitlements entitlements = entitlementResolver.resolve(senderId);
         long planMaxFileSize = entitlements.limits().maxFileSize();
@@ -98,16 +121,6 @@ public class TransferService {
             throw new BusinessException(400, "分片数量超过上限(" + maxChunks + ")");
         }
 
-        // task-94：历史/客户端请求可能只带 receiverDeviceId（接收方设备），不带 receiverId。
-        // 入库前把设备归属用户补成 receiverId，既保证接收方在列表/详情可见，也让下载计次、取消等
-        // 既有按 receiverId 判断的路径继续成立（无需改状态机与既有数值）。
-        if (receiverId == null && receiverDeviceId != null) {
-            Device receiverDevice = deviceMapper.selectById(receiverDeviceId);
-            if (receiverDevice != null) {
-                receiverId = receiverDevice.getUserId();
-            }
-        }
-
         boolean requireFriend = configService.getBoolean("transfer.require_friend", true);
         if (requireFriend) {
             boolean allowed = areFriends(senderId, receiverId) || areInSameWorkspace(senderId, receiverId);
@@ -117,7 +130,7 @@ public class TransferService {
         }
 
         int chunkCount = (int) totalChunks;
-        String minioPath = "transfers/" + SnowflakeId.nextId() + "/" + fileName;
+        String minioPath = "transfers/" + SnowflakeId.nextId() + "/" + safeFileName;
         int expireDays = configService.getInt("transfer.task_expire_days", 7);
 
         TransferTask task = new TransferTask();
@@ -126,7 +139,7 @@ public class TransferService {
         task.setReceiverId(receiverId);
         task.setSenderDeviceId(senderDeviceId);
         task.setReceiverDeviceId(receiverDeviceId);
-        task.setFileName(fileName);
+        task.setFileName(safeFileName);
         task.setFileSize(fileSize);
         task.setChunkSize(chunkSize);
         task.setChunkCount(chunkCount);
@@ -242,9 +255,17 @@ public class TransferService {
         }
     }
 
+    @Transactional
     public void completeTask(Long taskId, Long userId) throws Exception {
         TransferTask task = getTaskEntity(taskId);
         checkOwnership(task, userId);
+        if (userId == null || !userId.equals(task.getSenderId())) {
+            throw new BusinessException(403, "只有发送方可以完成传输");
+        }
+        int status = task.getStatus() == null ? TransferStatus.PENDING.getValue() : task.getStatus();
+        if (status != TransferStatus.PENDING.getValue() && status != TransferStatus.UPLOADING.getValue()) {
+            throw new BusinessException(409, "当前状态不可完成: " + status);
+        }
 
         // 分片元数据必须与任务声明完全一致：缺失/多余都视为异常
         List<TransferChunk> chunks = chunkMapper.selectList(
@@ -280,13 +301,22 @@ public class TransferService {
                     + ", chunksSum=" + uploadedBytes + ", temp=" + objectSize);
         }
 
-        try (InputStream is = Files.newInputStream(tempPath)) {
-            objectStorage.putObject(task.getMinioPath(), is, objectSize, "application/octet-stream");
+        try {
+            try (InputStream is = Files.newInputStream(tempPath)) {
+                objectStorage.putObject(task.getMinioPath(), is, objectSize, "application/octet-stream");
+            }
+            Files.deleteIfExists(tempPath);
+            task.setStatus(TransferStatus.COMPLETED.getValue());
+            taskMapper.updateById(task);
+            clearChunkLocks(taskId);
+        } catch (Exception e) {
+            try {
+                objectStorage.deleteObject(task.getMinioPath());
+            } catch (Exception cleanup) {
+                log.warn("清理失败的上传对象失败: {}", task.getMinioPath(), cleanup);
+            }
+            throw e;
         }
-
-        Files.deleteIfExists(tempPath);
-        task.setStatus(TransferStatus.COMPLETED.getValue());
-        taskMapper.updateById(task);
     }
 
     /** 取消传输任务：发送方与接收方均可取消；已完成/已过期任务不可取消，重复取消幂等。 */
@@ -309,6 +339,7 @@ public class TransferService {
         resetIncompleteUpload(task, chunks);
         task.setStatus(TransferStatus.CANCELLED.getValue());
         taskMapper.updateById(task);
+        clearChunkLocks(taskId);
         return toDTO(task);
     }
 
@@ -324,6 +355,7 @@ public class TransferService {
         List<TransferChunk> chunks = chunkMapper.selectList(
                 new LambdaQueryWrapper<TransferChunk>().eq(TransferChunk::getTaskId, taskId));
         resetIncompleteUpload(task, chunks);
+        clearChunkLocks(taskId);
         return toDTO(task);
     }
 
@@ -346,7 +378,11 @@ public class TransferService {
     }
 
     public List<TransferTaskDTO> listTasks(Long userId, String direction) {
-        LambdaQueryWrapper<TransferTask> wrapper = taskScope(userId, direction, null);
+        return listTasks(userId, direction, null);
+    }
+
+    public List<TransferTaskDTO> listTasks(Long userId, String direction, Integer status) {
+        LambdaQueryWrapper<TransferTask> wrapper = taskScope(userId, direction, status);
         wrapper.orderByDesc(TransferTask::getCreatedAt).orderByDesc(TransferTask::getId);
         return toTaskDtos(taskMapper.selectList(wrapper), userId);
     }
@@ -527,7 +563,7 @@ public class TransferService {
                 userId, objectStorage.getObject(task.getMinioPath(), offset, length));
         // V13：接收方的下载进度打点（仅 receiver；发送方重新下载不改变接收方进度）。
         // 打点失败不影响下载本身，只记日志。
-        if (userId.equals(task.getReceiverId())) {
+        if (isReceiver(task, userId)) {
             try {
                 markChunkDownloaded(task, chunk);
             } catch (Exception e) {
@@ -563,6 +599,7 @@ public class TransferService {
         }
         chunkMapper.delete(new LambdaQueryWrapper<TransferChunk>().eq(TransferChunk::getTaskId, taskId));
         taskMapper.deleteById(taskId);
+        clearChunkLocks(taskId);
     }
 
     private TransferTask getTaskEntity(Long taskId) {
@@ -723,6 +760,26 @@ public class TransferService {
             }
         }
         return false;
+    }
+
+    /** 任务进入终态后释放分片锁，避免 chunkLocks 随历史任务无限增长。 */
+    private void clearChunkLocks(Long taskId) {
+        String prefix = taskId + ":";
+        chunkLocks.keySet().removeIf(key -> key.startsWith(prefix));
+    }
+
+    /** 文件名只允许单段名称，禁止路径分隔符/控制字符，避免对象路径与客户端落盘穿越。 */
+    private static String sanitizeFileName(String fileName) {
+        if (fileName == null) {
+            throw new BusinessException(400, "文件名不能为空");
+        }
+        String name = fileName.trim();
+        if (name.isEmpty() || ".".equals(name) || "..".equals(name)
+                || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0
+                || name.chars().anyMatch(c -> c < 0x20 || c == 0x7f)) {
+            throw new BusinessException(400, "文件名包含非法字符");
+        }
+        return name;
     }
 
     private static String formatSize(long bytes) {

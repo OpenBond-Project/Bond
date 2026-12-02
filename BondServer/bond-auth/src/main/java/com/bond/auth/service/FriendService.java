@@ -41,6 +41,8 @@ public class FriendService {
         User target = userMapper.selectById(toUserId);
         if (target == null) throw new BusinessException(404, "用户不存在");
 
+        String normalizedMessage = normalizeMessage(message);
+
         // Check if friendship already exists (either direction)
         Friendship existing = findFriendship(fromUserId, toUserId);
         if (existing != null) {
@@ -53,28 +55,27 @@ public class FriendService {
             if (existing.getStatus() == STATUS_BLOCKED) {
                 throw new BusinessException(400, "无法添加该用户");
             }
-            // If rejected, allow re-request by updating
+            // If rejected, allow re-request by updating. 反向请求必须交换方向，
+            // 否则请求会落在错误一方的待处理列表里。
+            if (!existing.getRequesterId().equals(fromUserId)) {
+                existing.setRequesterId(fromUserId);
+                existing.setAddresseeId(toUserId);
+            }
             existing.setStatus(STATUS_PENDING);
+            existing.setMessage(normalizedMessage);
             existing.setUpdatedAt(LocalDateTime.now());
             friendshipMapper.updateById(existing);
             return;
         }
 
-        // Check friend count
-        int maxFriends = configService.getInt("friend.max_friends", 500);
-        long count = friendshipMapper.selectCount(
-                new LambdaQueryWrapper<Friendship>()
-                        .eq(Friendship::getRequesterId, fromUserId)
-                        .eq(Friendship::getStatus, STATUS_ACCEPTED));
-        if (count >= maxFriends) {
-            throw new BusinessException(400, "好友数已达上限");
-        }
+        ensureFriendLimit(fromUserId);
 
         Friendship f = new Friendship();
         f.setId(SnowflakeId.nextId());
         f.setRequesterId(fromUserId);
         f.setAddresseeId(toUserId);
         f.setStatus(STATUS_PENDING);
+        f.setMessage(normalizedMessage);
         friendshipMapper.insert(f);
     }
 
@@ -86,6 +87,8 @@ public class FriendService {
         if (f.getStatus() != STATUS_PENDING) {
             throw new BusinessException(400, "该请求已处理");
         }
+        ensureFriendLimit(userId);
+        ensureFriendLimit(f.getRequesterId());
         f.setStatus(STATUS_ACCEPTED);
         f.setUpdatedAt(LocalDateTime.now());
         friendshipMapper.updateById(f);
@@ -95,6 +98,9 @@ public class FriendService {
         Friendship f = friendshipMapper.selectById(friendshipId);
         if (f == null || !f.getAddresseeId().equals(userId)) {
             throw new BusinessException(404, "好友请求不存在");
+        }
+        if (f.getStatus() != STATUS_PENDING) {
+            throw new BusinessException(400, "该请求已处理");
         }
         f.setStatus(STATUS_REJECTED);
         f.setUpdatedAt(LocalDateTime.now());
@@ -115,6 +121,7 @@ public class FriendService {
             dto.setFromUserId(f.getRequesterId());
             dto.setFromUsername(sender != null ? sender.getUsername() : "");
             dto.setFromNickname(sender != null ? sender.getNickname() : "");
+            dto.setMessage(f.getMessage());
             dto.setStatus(f.getStatus());
             dto.setCreatedAt(f.getCreatedAt() != null
                     ? f.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() : null);
@@ -158,15 +165,25 @@ public class FriendService {
         return f != null && f.getStatus() == STATUS_ACCEPTED;
     }
 
-    public List<UserSearchDTO> searchUsers(String keyword) {
+    public List<UserSearchDTO> searchUsers(Long currentUserId, String keyword) {
+        String normalized = keyword == null ? "" : keyword.trim();
+        if (normalized.isEmpty()) return List.of();
+
         return userMapper.selectList(
                 new LambdaQueryWrapper<User>()
                         .and(w -> w
-                                .like(User::getUsername, keyword)
+                                .like(User::getUsername, normalized)
                                 .or()
-                                .like(User::getNickname, keyword))
-                        .last("LIMIT 20"))
-                .stream().map(u -> {
+                                .like(User::getNickname, normalized))
+                        .last("LIMIT 50"))
+                .stream()
+                .filter(u -> !u.getId().equals(currentUserId))
+                .filter(u -> {
+                    Friendship f = findFriendship(currentUserId, u.getId());
+                    return f == null || (f.getStatus() != STATUS_ACCEPTED && f.getStatus() != STATUS_BLOCKED);
+                })
+                .limit(20)
+                .map(u -> {
                     UserSearchDTO dto = new UserSearchDTO();
                     dto.setId(u.getId());
                     dto.setUsername(u.getUsername());
@@ -174,6 +191,29 @@ public class FriendService {
                     dto.setAvatarUrl(u.getAvatarUrl());
                     return dto;
                 }).collect(Collectors.toList());
+    }
+
+    private static String normalizeMessage(String message) {
+        if (message == null) return null;
+        String trimmed = message.trim();
+        if (trimmed.isEmpty()) return null;
+        if (trimmed.length() > 200) {
+            throw new BusinessException(400, "好友申请留言不能超过 200 字");
+        }
+        return trimmed;
+    }
+
+    private void ensureFriendLimit(Long userId) {
+        int maxFriends = configService.getInt("friend.max_friends", 500);
+        long count = friendshipMapper.selectCount(
+                new LambdaQueryWrapper<Friendship>()
+                        .eq(Friendship::getStatus, STATUS_ACCEPTED)
+                        .and(w -> w.eq(Friendship::getRequesterId, userId)
+                                .or()
+                                .eq(Friendship::getAddresseeId, userId)));
+        if (count >= maxFriends) {
+            throw new BusinessException(400, "好友数已达上限");
+        }
     }
 
     private Friendship findFriendship(Long userId1, Long userId2) {

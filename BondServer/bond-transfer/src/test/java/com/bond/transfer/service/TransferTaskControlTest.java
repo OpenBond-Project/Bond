@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -133,6 +134,18 @@ class TransferTaskControlTest {
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> transferService.retryTask(TASK_ID, SENDER_ID));
         assertEquals(400, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("已取消任务不可完成 → 409，且不写对象存储")
+    void cancelledTaskCannotBeCompleted() {
+        when(taskMapper.selectById(TASK_ID)).thenReturn(task(TransferStatus.CANCELLED));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> transferService.completeTask(TASK_ID, SENDER_ID));
+
+        assertEquals(409, ex.getCode());
+        verifyNoInteractions(objectStorage);
     }
 
     private static TransferTask task(TransferStatus status) {

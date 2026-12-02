@@ -181,6 +181,7 @@ class TransferReceiverTest {
     @Test
     @DisplayName("createTask 只带 receiverDeviceId 时用设备归属补 receiverId")
     void createTaskFillsReceiverIdFromDevice() {
+        when(deviceMapper.selectById(11L)).thenReturn(device(11L, SENDER_ID));
         when(deviceMapper.selectById(DEVICE_ID)).thenReturn(device(DEVICE_ID, RECEIVER_ID));
         when(entitlementResolver.resolve(SENDER_ID))
                 .thenReturn(new Entitlements("free", PlanLimits.FREE_DEFAULTS, null));
@@ -195,6 +196,43 @@ class TransferReceiverTest {
         ArgumentCaptor<TransferTask> captor = ArgumentCaptor.forClass(TransferTask.class);
         verify(taskMapper).insert(captor.capture());
         assertEquals(RECEIVER_ID, captor.getValue().getReceiverId());
+    }
+
+    @Test
+    @DisplayName("createTask 拒绝不属于接收方的接收设备 → 403")
+    void createTaskRejectsReceiverDeviceOwnedByAnotherUser() {
+        when(deviceMapper.selectById(DEVICE_ID)).thenReturn(device(DEVICE_ID, STRANGER_ID));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> transferService.createTask(SENDER_ID, RECEIVER_ID, null, DEVICE_ID,
+                        "a.txt", 100L, 10, null, null));
+
+        assertEquals(403, ex.getCode());
+        verify(taskMapper, never()).insert(any(TransferTask.class));
+    }
+
+    @Test
+    @DisplayName("createTask 拒绝不属于发送者的发送设备 → 403")
+    void createTaskRejectsSenderDeviceOwnedByAnotherUser() {
+        when(deviceMapper.selectById(DEVICE_ID)).thenReturn(device(DEVICE_ID, STRANGER_ID));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> transferService.createTask(SENDER_ID, RECEIVER_ID, DEVICE_ID, null,
+                        "a.txt", 100L, 10, null, null));
+
+        assertEquals(403, ex.getCode());
+        verify(taskMapper, never()).insert(any(TransferTask.class));
+    }
+
+    @Test
+    @DisplayName("createTask 拒绝路径穿越文件名 → 400")
+    void createTaskRejectsPathTraversalFileName() {
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> transferService.createTask(SENDER_ID, RECEIVER_ID, null, null,
+                        "..\\evil.txt", 100L, 10, null, null));
+
+        assertEquals(400, ex.getCode());
+        verify(taskMapper, never()).insert(any(TransferTask.class));
     }
 
     private static Device device(Long id, Long userId) {

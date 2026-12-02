@@ -57,8 +57,9 @@ public class FriendController {
     }
 
     @GetMapping("/search")
-    public Result<List<UserSearchDTO>> search(@RequestParam String q) {
-        return Result.ok(friendService.searchUsers(q));
+    public Result<List<UserSearchDTO>> search(@RequestHeader("X-User-Id") Long userId,
+                                              @RequestParam String q) {
+        return Result.ok(friendService.searchUsers(userId, q));
     }
 
     @Data

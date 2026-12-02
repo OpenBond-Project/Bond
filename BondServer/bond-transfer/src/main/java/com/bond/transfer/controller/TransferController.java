@@ -116,7 +116,7 @@ public class TransferController {
                                     @RequestParam(required = false) Integer page,
                                     @RequestParam(required = false) Integer size) {
         if (page == null) {
-            return Result.<Object>ok(transferService.listTasks(userId, direction));
+            return Result.<Object>ok(transferService.listTasks(userId, direction, status));
         }
         return Result.<Object>ok(transferService.listTasksPaged(userId, direction, status, page, size));
     }
