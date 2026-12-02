@@ -30,6 +30,11 @@ public class FriendController {
         return Result.ok(friendService.getPendingRequests(userId));
     }
 
+    @GetMapping("/requests/sent")
+    public Result<List<FriendRequestDTO>> getSentRequests(@RequestHeader("X-User-Id") Long userId) {
+        return Result.ok(friendService.getSentRequests(userId));
+    }
+
     @PostMapping("/requests/{id}/accept")
     public Result<Void> accept(@RequestHeader("X-User-Id") Long userId,
                                @PathVariable Long id) {
@@ -62,9 +67,54 @@ public class FriendController {
         return Result.ok(friendService.searchUsers(userId, q));
     }
 
+    @PostMapping("/{friendUserId}/block")
+    public Result<Void> block(@RequestHeader("X-User-Id") Long userId,
+                              @PathVariable Long friendUserId) {
+        friendService.blockUser(userId, friendUserId);
+        return Result.ok();
+    }
+
+    @DeleteMapping("/{friendUserId}/block")
+    public Result<Void> unblock(@RequestHeader("X-User-Id") Long userId,
+                                @PathVariable Long friendUserId) {
+        friendService.unblockUser(userId, friendUserId);
+        return Result.ok();
+    }
+
+    @GetMapping("/blocked")
+    public Result<List<UserSearchDTO>> blocked(@RequestHeader("X-User-Id") Long userId) {
+        return Result.ok(friendService.getBlockedUsers(userId));
+    }
+
+    @PutMapping("/{friendUserId}/remark")
+    public Result<Void> setRemark(@RequestHeader("X-User-Id") Long userId,
+                                  @PathVariable Long friendUserId,
+                                  @RequestBody RemarkRequest req) {
+        friendService.setRemark(userId, friendUserId, req.getRemark());
+        return Result.ok();
+    }
+
+    @PostMapping("/{friendUserId}/report")
+    public Result<Void> report(@RequestHeader("X-User-Id") Long userId,
+                               @PathVariable Long friendUserId,
+                               @RequestBody ReportRequest req) {
+        friendService.reportUser(userId, friendUserId, req.getReason());
+        return Result.ok();
+    }
+
     @Data
     static class SendRequest {
         private Long toUserId;
         private String message;
+    }
+
+    @Data
+    static class RemarkRequest {
+        private String remark;
+    }
+
+    @Data
+    static class ReportRequest {
+        private String reason;
     }
 }

@@ -12,6 +12,10 @@ public class FriendRequestDTO {
     private Long fromUserId;
     private String fromUsername;
     private String fromNickname;
+    @JsonSerialize(using = ToStringSerializer.class)
+    private Long toUserId;
+    private String toUsername;
+    private String toNickname;
     private String message;
     private Integer status;
     private Long createdAt;

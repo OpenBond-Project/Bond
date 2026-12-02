@@ -1,10 +1,13 @@
 package com.bond.auth.service;
 
 import com.bond.auth.mapper.DeviceMapper;
+import com.bond.auth.mapper.FriendRemarkMapper;
+import com.bond.auth.mapper.FriendReportMapper;
 import com.bond.auth.mapper.FriendshipMapper;
 import com.bond.auth.mapper.UserMapper;
 import com.bond.common.dto.FriendRequestDTO;
 import com.bond.common.dto.UserSearchDTO;
+import com.bond.common.entity.FriendReport;
 import com.bond.common.entity.Friendship;
 import com.bond.common.entity.User;
 import com.bond.common.exception.BusinessException;
@@ -30,6 +33,8 @@ class FriendServiceTest {
     @Mock FriendshipMapper friendshipMapper;
     @Mock UserMapper userMapper;
     @Mock DeviceMapper deviceMapper;
+    @Mock FriendRemarkMapper friendRemarkMapper;
+    @Mock FriendReportMapper friendReportMapper;
     @Mock ConfigService configService;
     @InjectMocks FriendService service;
 
@@ -120,6 +125,34 @@ class FriendServiceTest {
         assertEquals(1, result.size());
         assertEquals(3L, result.get(0).getId());
         assertTrue(result.stream().noneMatch(u -> u.getId().equals(1L)));
+    }
+
+    @Test
+    void blockUserCreatesBlockedRelation() {
+        when(userMapper.selectById(2L)).thenReturn(user(2L, "other"));
+        when(friendshipMapper.selectOne(any())).thenReturn(null);
+
+        service.blockUser(1L, 2L);
+
+        verify(friendshipMapper).insert(any(Friendship.class));
+    }
+
+    @Test
+    void setRemarkRejectsNonFriend() {
+        when(friendshipMapper.selectOne(any())).thenReturn(null);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.setRemark(1L, 2L, "备注"));
+        assertEquals(404, ex.getCode());
+    }
+
+    @Test
+    void reportUserInsertsReport() {
+        when(userMapper.selectById(2L)).thenReturn(user(2L, "other"));
+
+        service.reportUser(1L, 2L, "spam");
+
+        verify(friendReportMapper).insert(any(FriendReport.class));
     }
 
     private static User user(Long id, String username) {
