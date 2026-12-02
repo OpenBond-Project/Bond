@@ -2,6 +2,7 @@ package com.bond.auth.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.bond.auth.mapper.DeviceMapper;
+import com.bond.auth.mapper.FriendBlockMapper;
 import com.bond.auth.mapper.FriendRemarkMapper;
 import com.bond.auth.mapper.FriendReportMapper;
 import com.bond.auth.mapper.FriendshipMapper;
@@ -10,6 +11,7 @@ import com.bond.common.dto.FriendDTO;
 import com.bond.common.dto.FriendRequestDTO;
 import com.bond.common.dto.UserSearchDTO;
 import com.bond.common.entity.Device;
+import com.bond.common.entity.FriendBlock;
 import com.bond.common.entity.FriendRemark;
 import com.bond.common.entity.FriendReport;
 import com.bond.common.entity.Friendship;
@@ -34,6 +36,7 @@ public class FriendService {
     private final DeviceMapper deviceMapper;
     private final FriendRemarkMapper friendRemarkMapper;
     private final FriendReportMapper friendReportMapper;
+    private final FriendBlockMapper friendBlockMapper;
     private final ConfigService configService;
 
     private static final int STATUS_PENDING = 0;
@@ -47,6 +50,9 @@ public class FriendService {
         }
         User target = userMapper.selectById(toUserId);
         if (target == null) throw new BusinessException(404, "用户不存在");
+        if (isBlockedEitherDirection(fromUserId, toUserId)) {
+            throw new BusinessException(400, "无法添加该用户");
+        }
 
         String normalizedMessage = normalizeMessage(message);
 
@@ -94,6 +100,9 @@ public class FriendService {
         if (f.getStatus() != STATUS_PENDING) {
             throw new BusinessException(400, "该请求已处理");
         }
+        if (isBlockedEitherDirection(userId, f.getRequesterId())) {
+            throw new BusinessException(400, "无法添加该用户");
+        }
         ensureFriendLimit(userId);
         ensureFriendLimit(f.getRequesterId());
         f.setStatus(STATUS_ACCEPTED);
@@ -121,19 +130,21 @@ public class FriendService {
                         .eq(Friendship::getStatus, STATUS_PENDING)
                         .orderByDesc(Friendship::getCreatedAt));
 
-        return list.stream().map(f -> {
-            User sender = userMapper.selectById(f.getRequesterId());
-            FriendRequestDTO dto = new FriendRequestDTO();
-            dto.setId(f.getId());
-            dto.setFromUserId(f.getRequesterId());
-            dto.setFromUsername(sender != null ? sender.getUsername() : "");
-            dto.setFromNickname(sender != null ? sender.getNickname() : "");
-            dto.setMessage(f.getMessage());
-            dto.setStatus(f.getStatus());
-            dto.setCreatedAt(f.getCreatedAt() != null
-                    ? f.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() : null);
-            return dto;
-        }).collect(Collectors.toList());
+        return list.stream()
+                .filter(f -> !isBlockedEitherDirection(userId, f.getRequesterId()))
+                .map(f -> {
+                    User sender = userMapper.selectById(f.getRequesterId());
+                    FriendRequestDTO dto = new FriendRequestDTO();
+                    dto.setId(f.getId());
+                    dto.setFromUserId(f.getRequesterId());
+                    dto.setFromUsername(sender != null ? sender.getUsername() : "");
+                    dto.setFromNickname(sender != null ? sender.getNickname() : "");
+                    dto.setMessage(f.getMessage());
+                    dto.setStatus(f.getStatus());
+                    dto.setCreatedAt(f.getCreatedAt() != null
+                            ? f.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() : null);
+                    return dto;
+                }).collect(Collectors.toList());
     }
 
     public List<FriendRequestDTO> getSentRequests(Long userId) {
@@ -143,20 +154,22 @@ public class FriendService {
                         .eq(Friendship::getStatus, STATUS_PENDING)
                         .orderByDesc(Friendship::getCreatedAt));
 
-        return list.stream().map(f -> {
-            User target = userMapper.selectById(f.getAddresseeId());
-            FriendRequestDTO dto = new FriendRequestDTO();
-            dto.setId(f.getId());
-            dto.setFromUserId(userId);
-            dto.setToUserId(f.getAddresseeId());
-            dto.setToUsername(target != null ? target.getUsername() : "");
-            dto.setToNickname(target != null ? target.getNickname() : "");
-            dto.setMessage(f.getMessage());
-            dto.setStatus(f.getStatus());
-            dto.setCreatedAt(f.getCreatedAt() != null
-                    ? f.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() : null);
-            return dto;
-        }).collect(Collectors.toList());
+        return list.stream()
+                .filter(f -> !isBlockedEitherDirection(userId, f.getAddresseeId()))
+                .map(f -> {
+                    User target = userMapper.selectById(f.getAddresseeId());
+                    FriendRequestDTO dto = new FriendRequestDTO();
+                    dto.setId(f.getId());
+                    dto.setFromUserId(userId);
+                    dto.setToUserId(f.getAddresseeId());
+                    dto.setToUsername(target != null ? target.getUsername() : "");
+                    dto.setToNickname(target != null ? target.getNickname() : "");
+                    dto.setMessage(f.getMessage());
+                    dto.setStatus(f.getStatus());
+                    dto.setCreatedAt(f.getCreatedAt() != null
+                            ? f.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() : null);
+                    return dto;
+                }).collect(Collectors.toList());
     }
 
     public List<FriendDTO> getFriends(Long userId) {
@@ -172,10 +185,12 @@ public class FriendService {
 
         List<FriendDTO> result = new ArrayList<>();
         for (Friendship f : asRequester) {
+            if (isBlockedEitherDirection(userId, f.getAddresseeId())) continue;
             User u = userMapper.selectById(f.getAddresseeId());
             if (u != null) result.add(toFriendDTO(userId, u, f));
         }
         for (Friendship f : asAddressee) {
+            if (isBlockedEitherDirection(userId, f.getRequesterId())) continue;
             User u = userMapper.selectById(f.getRequesterId());
             if (u != null) result.add(toFriendDTO(userId, u, f));
         }
@@ -190,6 +205,7 @@ public class FriendService {
         friendshipMapper.deleteById(f.getId());
     }
 
+    @Transactional
     public void blockUser(Long userId, Long targetUserId) {
         if (userId.equals(targetUserId)) {
             throw new BusinessException(400, "不能拉黑自己");
@@ -197,44 +213,43 @@ public class FriendService {
         User target = userMapper.selectById(targetUserId);
         if (target == null) throw new BusinessException(404, "用户不存在");
 
-        Friendship existing = findFriendship(userId, targetUserId);
+        FriendBlock existing = friendBlockMapper.selectOne(
+                new LambdaQueryWrapper<FriendBlock>()
+                        .eq(FriendBlock::getBlockerId, userId)
+                        .eq(FriendBlock::getBlockedId, targetUserId));
         if (existing == null) {
-            Friendship f = new Friendship();
-            f.setId(SnowflakeId.nextId());
-            f.setRequesterId(userId);
-            f.setAddresseeId(targetUserId);
-            f.setStatus(STATUS_BLOCKED);
-            friendshipMapper.insert(f);
-            return;
+            FriendBlock block = new FriendBlock();
+            block.setBlockerId(userId);
+            block.setBlockedId(targetUserId);
+            block.setCreatedAt(LocalDateTime.now());
+            friendBlockMapper.insert(block);
         }
 
-        // 拉黑是“当前用户 -> 目标用户”的单向关系；覆盖原好友/申请方向。
-        existing.setRequesterId(userId);
-        existing.setAddresseeId(targetUserId);
-        existing.setStatus(STATUS_BLOCKED);
-        existing.setMessage(null);
-        existing.setUpdatedAt(LocalDateTime.now());
-        friendshipMapper.updateById(existing);
+        // 拉黑后清掉双方尚未处理的申请，避免解除拉黑后突然冒出旧申请。
+        friendshipMapper.delete(new LambdaQueryWrapper<Friendship>()
+                .eq(Friendship::getStatus, STATUS_PENDING)
+                .and(w -> w.eq(Friendship::getRequesterId, userId)
+                        .eq(Friendship::getAddresseeId, targetUserId)
+                        .or()
+                        .eq(Friendship::getRequesterId, targetUserId)
+                        .eq(Friendship::getAddresseeId, userId)));
     }
 
     public void unblockUser(Long userId, Long targetUserId) {
-        Friendship f = friendshipMapper.selectOne(
-                new LambdaQueryWrapper<Friendship>()
-                        .eq(Friendship::getRequesterId, userId)
-                        .eq(Friendship::getAddresseeId, targetUserId)
-                        .eq(Friendship::getStatus, STATUS_BLOCKED));
-        if (f == null) throw new BusinessException(404, "未拉黑该用户");
-        friendshipMapper.deleteById(f.getId());
+        int deleted = friendBlockMapper.delete(
+                new LambdaQueryWrapper<FriendBlock>()
+                        .eq(FriendBlock::getBlockerId, userId)
+                        .eq(FriendBlock::getBlockedId, targetUserId));
+        if (deleted == 0) throw new BusinessException(404, "未拉黑该用户");
     }
 
     public List<UserSearchDTO> getBlockedUsers(Long userId) {
-        return friendshipMapper.selectList(
-                        new LambdaQueryWrapper<Friendship>()
-                                .eq(Friendship::getRequesterId, userId)
-                                .eq(Friendship::getStatus, STATUS_BLOCKED)
-                                .orderByDesc(Friendship::getUpdatedAt))
+        return friendBlockMapper.selectList(
+                        new LambdaQueryWrapper<FriendBlock>()
+                                .eq(FriendBlock::getBlockerId, userId)
+                                .orderByDesc(FriendBlock::getCreatedAt))
                 .stream()
-                .map(f -> userMapper.selectById(f.getAddresseeId()))
+                .map(b -> userMapper.selectById(b.getBlockedId()))
                 .filter(u -> u != null)
                 .map(this::toUserSearchDTO)
                 .collect(Collectors.toList());
@@ -302,9 +317,10 @@ public class FriendService {
                         .last("LIMIT 50"))
                 .stream()
                 .filter(u -> !u.getId().equals(currentUserId))
+                .filter(u -> !isBlockedEitherDirection(currentUserId, u.getId()))
                 .filter(u -> {
                     Friendship f = findFriendship(currentUserId, u.getId());
-                    return f == null || (f.getStatus() != STATUS_ACCEPTED && f.getStatus() != STATUS_BLOCKED);
+                    return f == null || f.getStatus() != STATUS_ACCEPTED;
                 })
                 .limit(20)
                 .map(this::toUserSearchDTO)
@@ -318,6 +334,17 @@ public class FriendService {
         dto.setNickname(u.getNickname());
         dto.setAvatarUrl(u.getAvatarUrl());
         return dto;
+    }
+
+    private boolean isBlockedEitherDirection(Long userId1, Long userId2) {
+        Long count = friendBlockMapper.selectCount(
+                new LambdaQueryWrapper<FriendBlock>()
+                        .and(w -> w.eq(FriendBlock::getBlockerId, userId1)
+                                .eq(FriendBlock::getBlockedId, userId2))
+                        .or()
+                        .and(w -> w.eq(FriendBlock::getBlockerId, userId2)
+                                .eq(FriendBlock::getBlockedId, userId1)));
+        return count != null && count > 0;
     }
 
     private static String normalizeMessage(String message) {

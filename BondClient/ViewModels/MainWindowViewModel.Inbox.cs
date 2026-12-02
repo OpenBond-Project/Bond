@@ -37,6 +37,9 @@ public partial class MainWindowViewModel
     [ObservableProperty]
     private string? _friendSearchError;
 
+    [ObservableProperty]
+    private string _friendRequestMessage = "";
+
     public ObservableCollection<UserSearchDto> FriendSearchResults { get; } = [];
 
     public ObservableCollection<FriendRequestDto> SentRequests { get; } = [];
@@ -329,7 +332,8 @@ public partial class MainWindowViewModel
         if (user is null) return;
 
         FriendSearchError = null;
-        var error = await Inbox.SendFriendRequestAsync(user.Id, null).ConfigureAwait(true);
+        var message = (FriendRequestMessage ?? "").Trim();
+        var error = await Inbox.SendFriendRequestAsync(user.Id, message.Length == 0 ? null : message).ConfigureAwait(true);
         if (error is not null)
         {
             FriendSearchError = error;
@@ -338,6 +342,7 @@ public partial class MainWindowViewModel
         }
 
         FriendSearchResults.Remove(user);
+        FriendRequestMessage = "";
         RaiseFriendSearchState();
         await RefreshInboxAsync(showLoading: false).ConfigureAwait(true);
     }

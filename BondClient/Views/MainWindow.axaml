@@ -569,6 +569,11 @@
                                     <TextBlock Text="搜索" FontSize="11.5" />
                                 </Button>
                             </Grid>
+                            <TextBox Text="{Binding FriendRequestMessage}"
+                                     PlaceholderText="附言（可选，200 字以内）"
+                                     MaxLength="200"
+                                     MinHeight="30" Padding="8,4" FontSize="12"
+                                     VerticalContentAlignment="Center" />
                             <TextBlock Text="{Binding FriendSearchError}"
                                        IsVisible="{Binding HasFriendSearchError}"
                                        FontSize="11" TextWrapping="Wrap"

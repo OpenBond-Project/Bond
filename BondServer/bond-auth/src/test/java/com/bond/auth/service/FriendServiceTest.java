@@ -1,12 +1,14 @@
 package com.bond.auth.service;
 
 import com.bond.auth.mapper.DeviceMapper;
+import com.bond.auth.mapper.FriendBlockMapper;
 import com.bond.auth.mapper.FriendRemarkMapper;
 import com.bond.auth.mapper.FriendReportMapper;
 import com.bond.auth.mapper.FriendshipMapper;
 import com.bond.auth.mapper.UserMapper;
 import com.bond.common.dto.FriendRequestDTO;
 import com.bond.common.dto.UserSearchDTO;
+import com.bond.common.entity.FriendBlock;
 import com.bond.common.entity.FriendReport;
 import com.bond.common.entity.Friendship;
 import com.bond.common.entity.User;
@@ -25,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -35,6 +38,7 @@ class FriendServiceTest {
     @Mock DeviceMapper deviceMapper;
     @Mock FriendRemarkMapper friendRemarkMapper;
     @Mock FriendReportMapper friendReportMapper;
+    @Mock FriendBlockMapper friendBlockMapper;
     @Mock ConfigService configService;
     @InjectMocks FriendService service;
 
@@ -128,13 +132,23 @@ class FriendServiceTest {
     }
 
     @Test
-    void blockUserCreatesBlockedRelation() {
+    void blockUserCreatesBlockedRelationAndKeepsFriendship() {
         when(userMapper.selectById(2L)).thenReturn(user(2L, "other"));
-        when(friendshipMapper.selectOne(any())).thenReturn(null);
+        when(friendBlockMapper.selectOne(any())).thenReturn(null);
 
         service.blockUser(1L, 2L);
 
-        verify(friendshipMapper).insert(any(Friendship.class));
+        verify(friendBlockMapper).insert(any(FriendBlock.class));
+    }
+
+    @Test
+    void unblockDeletesBlockOnlyAndKeepsFriendship() {
+        when(friendBlockMapper.delete(any())).thenReturn(1);
+
+        service.unblockUser(1L, 2L);
+
+        verify(friendBlockMapper).delete(any());
+        verifyNoInteractions(friendshipMapper);
     }
 
     @Test
