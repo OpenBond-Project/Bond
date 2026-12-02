@@ -511,7 +511,7 @@
                     Background="{DynamicResource BondSurface}"
                     BorderBrush="{DynamicResource BondBorder}" BorderThickness="1"
                     CornerRadius="12" ClipToBounds="True">
-                <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
+                <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
                     <!-- 头部：标题 + 摘要 + 刷新/关闭 -->
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="16,12,10,10">
                         <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
@@ -537,8 +537,24 @@
                     </Grid>
                     <Border Grid.Row="1" Height="1" Background="{DynamicResource BondBorder}" />
 
-                    <!-- 添加好友：搜索用户名/昵称，结果直接发申请 -->
+                    <!-- 待处理 / 我发出的 -->
                     <Border Grid.Row="2" Padding="12,8"
+                            BorderThickness="0,0,0,1"
+                            BorderBrush="{DynamicResource BondBorder}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Button Classes="soft" Padding="12,4" MinHeight="28"
+                                    Command="{Binding ShowPendingInboxCommand}">
+                                <TextBlock Text="待处理" FontSize="11.5" />
+                            </Button>
+                            <Button Classes="soft" Padding="12,4" MinHeight="28"
+                                    Command="{Binding ShowSentInboxCommand}">
+                                <TextBlock Text="我发出的" FontSize="11.5" />
+                            </Button>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 添加好友：搜索用户名/昵称，结果直接发申请 -->
+                    <Border Grid.Row="3" Padding="12,8"
                             BorderThickness="0,0,0,1"
                             BorderBrush="{DynamicResource BondBorder}">
                         <StackPanel Spacing="6">
@@ -588,7 +604,7 @@
                     </Border>
 
                     <!-- 正文：错误条 + 列表 / 加载 / 空态 -->
-                    <Grid Grid.Row="3" RowDefinitions="Auto,*">
+                    <Grid Grid.Row="4" RowDefinitions="Auto,*">
                         <Border Grid.Row="0" IsVisible="{Binding HasInboxError}"
                                 Margin="12,8,12,0" Padding="10,8" CornerRadius="8"
                                 Background="{DynamicResource BondAccentSoft}"
@@ -610,7 +626,7 @@
                         </Border>
 
                         <Panel Grid.Row="1">
-                            <ScrollViewer IsVisible="{Binding HasInboxItems}"
+                            <ScrollViewer IsVisible="{Binding ShowPendingItems}"
                                           VerticalScrollBarVisibility="Auto"
                                           Padding="8,6">
                                 <ItemsControl ItemsSource="{Binding Inbox.Items}">
@@ -663,6 +679,44 @@
                                 </ItemsControl>
                             </ScrollViewer>
 
+                            <ScrollViewer IsVisible="{Binding ShowSentRequests}"
+                                          VerticalScrollBarVisibility="Auto"
+                                          Padding="8,6">
+                                <ItemsControl ItemsSource="{Binding SentRequests}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="api:FriendRequestDto">
+                                            <Border Padding="10,9" CornerRadius="8" Margin="0,0,0,4"
+                                                    Background="{DynamicResource BondSurfaceAlt}">
+                                                <Grid ColumnDefinitions="*,Auto">
+                                                    <StackPanel Spacing="2">
+                                                        <TextBlock Text="{Binding ToDisplayName}"
+                                                                   FontSize="12.5" FontWeight="Medium"
+                                                                   Foreground="{DynamicResource BondPrimary}" />
+                                                        <TextBlock Text="{Binding ToUsername}"
+                                                                   FontSize="10.5"
+                                                                   Foreground="{DynamicResource BondTertiary}" />
+                                                        <TextBlock Text="{Binding Message}"
+                                                                   FontSize="11.5" TextWrapping="Wrap"
+                                                                   Foreground="{DynamicResource BondSecondary}" />
+                                                    </StackPanel>
+                                                    <TextBlock Grid.Column="1" Text="{Binding TimeText}"
+                                                               FontSize="10.5" Margin="8,0,0,0"
+                                                               Foreground="{DynamicResource BondTertiary}" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+
+                            <StackPanel IsVisible="{Binding ShowSentEmpty}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        Spacing="8" Margin="0,44">
+                                <TextBlock Text="没有等待对方处理的申请" FontSize="12.5"
+                                           Foreground="{DynamicResource BondSecondary}"
+                                           HorizontalAlignment="Center" />
+                            </StackPanel>
+
                             <!-- 首次加载 -->
                             <StackPanel IsVisible="{Binding ShowInboxLoading}"
                                         HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -673,7 +727,7 @@
                             </StackPanel>
 
                             <!-- 空态 -->
-                            <StackPanel IsVisible="{Binding IsInboxEmpty}"
+                            <StackPanel IsVisible="{Binding ShowPendingEmpty}"
                                         HorizontalAlignment="Center" VerticalAlignment="Center"
                                         Spacing="8" Margin="0,44">
                                 <Border Width="44" Height="44" CornerRadius="22"
@@ -694,7 +748,7 @@
                         </Panel>
                     </Grid>
 
-                    <Border Grid.Row="4" BorderThickness="0,1,0,0"
+                    <Border Grid.Row="5" BorderThickness="0,1,0,0"
                             BorderBrush="{DynamicResource BondBorder}" Padding="16,9">
                         <TextBlock Text="同意好友申请后可在「消息 → 发起会话」里私聊；接受邀请后工作区立即出现"
                                    FontSize="10.5" TextWrapping="Wrap"

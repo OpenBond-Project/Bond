@@ -568,6 +568,27 @@ public sealed partial class DemoBondStore :
     public Task<string?> SendFriendRequestAsync(long toUserId, string? message, CancellationToken ct = default)
         => Task.FromResult<string?>("演示模式不支持添加好友");
 
+    public Task<IReadOnlyList<FriendRequestDto>> GetSentRequestsAsync(CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<FriendRequestDto>>([]);
+
+    public Task<string?> BlockUserAsync(long userId, CancellationToken ct = default)
+        => Task.FromResult<string?>("演示模式不支持拉黑");
+
+    public Task<string?> UnblockUserAsync(long userId, CancellationToken ct = default)
+        => Task.FromResult<string?>("演示模式不支持解除拉黑");
+
+    public Task<IReadOnlyList<UserSearchDto>> GetBlockedUsersAsync(CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<UserSearchDto>>([]);
+
+    public Task<string?> SetFriendRemarkAsync(long userId, string? remark, CancellationToken ct = default)
+        => Task.FromResult<string?>("演示模式不支持备注");
+
+    public Task<string?> ReportUserAsync(long userId, string reason, CancellationToken ct = default)
+        => Task.FromResult<string?>("演示模式不支持举报");
+
+    public Task<string?> RemoveFriendAsync(long userId, CancellationToken ct = default)
+        => Task.FromResult<string?>("演示模式不支持删除好友");
+
     // ── ISessionService ─────────────────────────────────────────
     private string _deviceName = Environment.MachineName;
 

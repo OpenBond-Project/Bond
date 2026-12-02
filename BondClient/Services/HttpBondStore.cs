@@ -1401,6 +1401,48 @@ public sealed partial class HttpBondStore :
             : LoadRetry.Humanize(result?.Message ?? _api.LastError ?? "发送好友申请失败", "发送好友申请失败，请稍后重试");
     }
 
+    public async Task<IReadOnlyList<FriendRequestDto>> GetSentRequestsAsync(CancellationToken ct = default)
+    {
+        var result = await _api.GetAsync<List<FriendRequestDto>>("/api/friends/requests/sent").ConfigureAwait(false);
+        return result?.Data ?? (IReadOnlyList<FriendRequestDto>)Array.Empty<FriendRequestDto>();
+    }
+
+    public async Task<string?> BlockUserAsync(long userId, CancellationToken ct = default)
+    {
+        var result = await _api.PostAsync<object>($"/api/friends/{userId}/block").ConfigureAwait(false);
+        return result?.IsOk == true ? null : (result?.Message ?? _api.LastError ?? "拉黑失败");
+    }
+
+    public async Task<string?> UnblockUserAsync(long userId, CancellationToken ct = default)
+    {
+        var result = await _api.DeleteAsync($"/api/friends/{userId}/block").ConfigureAwait(false);
+        return result?.Code == 200 ? null : (result?.Message ?? _api.LastError ?? "解除拉黑失败");
+    }
+
+    public async Task<IReadOnlyList<UserSearchDto>> GetBlockedUsersAsync(CancellationToken ct = default)
+    {
+        var result = await _api.GetAsync<List<UserSearchDto>>("/api/friends/blocked").ConfigureAwait(false);
+        return result?.Data ?? (IReadOnlyList<UserSearchDto>)Array.Empty<UserSearchDto>();
+    }
+
+    public async Task<string?> SetFriendRemarkAsync(long userId, string? remark, CancellationToken ct = default)
+    {
+        var result = await _api.PutAsync<object>($"/api/friends/{userId}/remark", new { remark }).ConfigureAwait(false);
+        return result?.IsOk == true ? null : (result?.Message ?? _api.LastError ?? "备注保存失败");
+    }
+
+    public async Task<string?> ReportUserAsync(long userId, string reason, CancellationToken ct = default)
+    {
+        var result = await _api.PostAsync<object>($"/api/friends/{userId}/report", new { reason }).ConfigureAwait(false);
+        return result?.IsOk == true ? null : (result?.Message ?? _api.LastError ?? "举报失败");
+    }
+
+    public async Task<string?> RemoveFriendAsync(long userId, CancellationToken ct = default)
+    {
+        var result = await _api.DeleteAsync($"/api/friends/{userId}").ConfigureAwait(false);
+        return result?.Code == 200 ? null : (result?.Message ?? _api.LastError ?? "删除好友失败");
+    }
+
     private async Task RefreshInboxAsync()
     {
         var requests = await _api.GetAsync<List<FriendRequestDto>>("/api/friends/requests").ConfigureAwait(false);

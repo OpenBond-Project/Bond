@@ -1819,7 +1819,10 @@ public enum TransferFilter
     All,
     Devices,
     Uploads,
-    Downloads
+    Downloads,
+    Pending,
+    Inbox,
+    History
 }
 
 public partial class TransferPageViewModel : ObservableObject
@@ -1950,6 +1953,9 @@ public partial class TransferPageViewModel : ObservableObject
     public bool IsFilterDevices => Filter == TransferFilter.Devices;
     public bool IsFilterUploads => Filter == TransferFilter.Uploads;
     public bool IsFilterDownloads => Filter == TransferFilter.Downloads;
+    public bool IsFilterPending => Filter == TransferFilter.Pending;
+    public bool IsFilterInbox => Filter == TransferFilter.Inbox;
+    public bool IsFilterHistory => Filter == TransferFilter.History;
 
     public string QueueSummary => $"{View.Count} 项";
 
@@ -1973,6 +1979,9 @@ public partial class TransferPageViewModel : ObservableObject
         TransferFilter.Devices => "没有设备传输任务",
         TransferFilter.Uploads => "没有上传会话",
         TransferFilter.Downloads => "没有下载会话",
+        TransferFilter.Pending => "没有待接收文件",
+        TransferFilter.Inbox => "收件箱为空",
+        TransferFilter.History => "没有历史记录",
         _ => "暂无传输任务"
     };
 
@@ -1981,6 +1990,9 @@ public partial class TransferPageViewModel : ObservableObject
         TransferFilter.Devices => "在「设备」里选一台在线设备即可开始发送",
         TransferFilter.Uploads => "在文件页上传文件后，会话会出现在这里",
         TransferFilter.Downloads => "在文件页下载文件后，会话会出现在这里",
+        TransferFilter.Pending => "好友发来的文件会先出现在这里，接受后才开始传输",
+        TransferFilter.Inbox => "已接收完成的文件会归档到这里",
+        TransferFilter.History => "已完成、失败、取消或过期的传输会保留在这里",
         _ => "在设备页选一台在线设备发送文件；或在文件页上传 / 下载文件"
     };
 
@@ -1991,6 +2003,9 @@ public partial class TransferPageViewModel : ObservableObject
         OnPropertyChanged(nameof(IsFilterDevices));
         OnPropertyChanged(nameof(IsFilterUploads));
         OnPropertyChanged(nameof(IsFilterDownloads));
+        OnPropertyChanged(nameof(IsFilterPending));
+        OnPropertyChanged(nameof(IsFilterInbox));
+        OnPropertyChanged(nameof(IsFilterHistory));
         OnPropertyChanged(nameof(EmptyTitle));
         OnPropertyChanged(nameof(EmptyHint));
     }
@@ -2106,6 +2121,9 @@ public partial class TransferPageViewModel : ObservableObject
             TransferFilter.Devices => ordered.Where(r => r.IsJob),
             TransferFilter.Uploads => ordered.Where(r => r.Kind == TransferRowKind.Upload),
             TransferFilter.Downloads => ordered.Where(r => r.Kind == TransferRowKind.Download),
+            TransferFilter.Pending => ordered.Where(r => r.CanAccept),
+            TransferFilter.Inbox => ordered.Where(r => r.Job is { IsIncoming: true, State: TransferState.Done }),
+            TransferFilter.History => ordered.Where(r => !r.IsActive && !r.CanAccept),
             _ => ordered
         };
 
@@ -2616,6 +2634,7 @@ public partial class ChatPageViewModel : ObservableObject
     private readonly IChatService _chat;
     private readonly ISessionService _session;
     private readonly PreviewViewModel _preview;
+    private readonly IInboxService _inbox;
 
     /// <summary>task-3：聊天附件下载能力（HttpBondStore 实现；Demo 数据源没有时界面明确提示）。</summary>
     private readonly IChatAttachmentDownloader? _attachmentDownloads;
@@ -2634,11 +2653,12 @@ public partial class ChatPageViewModel : ObservableObject
     private int _conversationToken;
     private int _initializing;
 
-    public ChatPageViewModel(IChatService chat, ISessionService session, PreviewViewModel preview)
+    public ChatPageViewModel(IChatService chat, ISessionService session, PreviewViewModel preview, IInboxService inbox)
     {
         _chat = chat;
         _session = session;
         _preview = preview;
+        _inbox = inbox;
         _attachmentDownloads = chat as IChatAttachmentDownloader;
 
         _chat.ChatChanged += OnChatChanged;
@@ -2824,6 +2844,39 @@ public partial class ChatPageViewModel : ObservableObject
 
     [ObservableProperty]
     private string _peerPickerError = string.Empty;
+
+    // ── 好友管理（备注 / 拉黑 / 举报 / 删除） ──────────────────
+
+    [ObservableProperty]
+    private bool _isFriendPanelOpen;
+
+    [ObservableProperty]
+    private ChatPeer? _selectedFriend;
+
+    [ObservableProperty]
+    private string _friendRemarkInput = string.Empty;
+
+    [ObservableProperty]
+    private string _friendReportReason = string.Empty;
+
+    [ObservableProperty]
+    private string _friendActionError = string.Empty;
+
+    public bool HasFriendActionError => !string.IsNullOrWhiteSpace(FriendActionError);
+
+    public bool HasSelectedFriend => SelectedFriend is not null;
+
+    partial void OnSelectedFriendChanged(ChatPeer? value)
+    {
+        FriendRemarkInput = value?.Remark ?? string.Empty;
+        FriendReportReason = string.Empty;
+        FriendActionError = string.Empty;
+        OnPropertyChanged(nameof(HasSelectedFriend));
+        OnPropertyChanged(nameof(HasFriendActionError));
+    }
+
+    partial void OnFriendActionErrorChanged(string value)
+        => OnPropertyChanged(nameof(HasFriendActionError));
 
     // ── task-139：置顶 / 免打扰 / 会话内搜索 / 撤回 / 已读回执 / 附件 ──
 
@@ -3963,6 +4016,83 @@ public partial class ChatPageViewModel : ObservableObject
             IsPeerPickerLoading = false;
         }
     }
+
+    // ── 好友管理（备注 / 拉黑 / 举报 / 删除） ──────────────────
+
+    [RelayCommand]
+    private async Task OpenFriendPanelAsync()
+    {
+        IsFriendPanelOpen = true;
+        await LoadPeersAsync().ConfigureAwait(true);
+        SelectedFriend ??= Peers.FirstOrDefault();
+    }
+
+    [RelayCommand]
+    private void CloseFriendPanel() => IsFriendPanelOpen = false;
+
+    [RelayCommand]
+    private void SelectFriend(ChatPeer? peer) => SelectedFriend = peer;
+
+    [RelayCommand]
+    private async Task SaveFriendRemarkAsync()
+    {
+        if (SelectedFriend is null || !long.TryParse(SelectedFriend.UserId, out var userId)) return;
+        FriendActionError = string.Empty;
+        var error = await _inbox.SetFriendRemarkAsync(userId, FriendRemarkInput).ConfigureAwait(true);
+        if (error is not null)
+        {
+            FriendActionError = error;
+            return;
+        }
+        await LoadPeersAsync().ConfigureAwait(true);
+        SelectedFriend = Peers.FirstOrDefault(p => p.UserId == SelectedFriend?.UserId) ?? SelectedFriend;
+    }
+
+    [RelayCommand]
+    private async Task BlockFriendAsync()
+    {
+        if (SelectedFriend is null || !long.TryParse(SelectedFriend.UserId, out var userId)) return;
+        FriendActionError = string.Empty;
+        var error = await _inbox.BlockUserAsync(userId).ConfigureAwait(true);
+        if (error is not null)
+        {
+            FriendActionError = error;
+            return;
+        }
+        var blockedId = SelectedFriend.UserId;
+        await LoadPeersAsync().ConfigureAwait(true);
+        SelectedFriend = Peers.FirstOrDefault(p => p.UserId != blockedId);
+    }
+
+    [RelayCommand]
+    private async Task ReportFriendAsync()
+    {
+        if (SelectedFriend is null || !long.TryParse(SelectedFriend.UserId, out var userId)) return;
+        FriendActionError = string.Empty;
+        var error = await _inbox.ReportUserAsync(userId, FriendReportReason).ConfigureAwait(true);
+        if (error is not null)
+        {
+            FriendActionError = error;
+            return;
+        }
+        FriendReportReason = string.Empty;
+    }
+
+    [RelayCommand]
+    private async Task RemoveFriendAsync()
+    {
+        if (SelectedFriend is null || !long.TryParse(SelectedFriend.UserId, out var userId)) return;
+        FriendActionError = string.Empty;
+        var error = await _inbox.RemoveFriendAsync(userId).ConfigureAwait(true);
+        if (error is not null)
+        {
+            FriendActionError = error;
+            return;
+        }
+        var removedId = SelectedFriend.UserId;
+        await LoadPeersAsync().ConfigureAwait(true);
+        SelectedFriend = Peers.FirstOrDefault(p => p.UserId != removedId);
+    }
 }
 
 public partial class SettingsPageViewModel : ObservableObject
@@ -3973,6 +4103,7 @@ public partial class SettingsPageViewModel : ObservableObject
     private readonly Bond.Services.Lan.LanDiscoveryService _lan;
     private readonly ITransferService _transfers;
     private readonly IUploadService _uploads;
+    private readonly IInboxService _inbox;
     private readonly LocalPrefs _prefs;
 
     public SettingsPageViewModel(
@@ -3981,7 +4112,8 @@ public partial class SettingsPageViewModel : ObservableObject
         Bond.Services.Api.BondApiClient api,
         Bond.Services.Lan.LanDiscoveryService lan,
         ITransferService transfers,
-        IUploadService uploads)
+        IUploadService uploads,
+        IInboxService inbox)
     {
         _session = session;
         _notify = notify;
@@ -3989,6 +4121,7 @@ public partial class SettingsPageViewModel : ObservableObject
         _lan = lan;
         _transfers = transfers;
         _uploads = uploads;
+        _inbox = inbox;
         _prefs = LocalPrefs.Current;
 
         _deviceName = session.DeviceName;
@@ -4020,6 +4153,55 @@ public partial class SettingsPageViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _allowLanDiscovery;
+
+    public ObservableCollection<Bond.Services.Api.UserSearchDto> BlockedUsers { get; } = [];
+
+    [ObservableProperty]
+    private bool _isBlockedLoading;
+
+    [ObservableProperty]
+    private string _blockedError = string.Empty;
+
+    public bool HasBlockedUsers => BlockedUsers.Count > 0;
+    public bool HasBlockedError => !string.IsNullOrWhiteSpace(BlockedError);
+
+    partial void OnBlockedErrorChanged(string value) => OnPropertyChanged(nameof(HasBlockedError));
+
+    [RelayCommand]
+    public async Task LoadBlockedUsersAsync()
+    {
+        if (IsBlockedLoading) return;
+        IsBlockedLoading = true;
+        BlockedError = string.Empty;
+        try
+        {
+            var users = await _inbox.GetBlockedUsersAsync().ConfigureAwait(true);
+            CollectionSync.Apply(BlockedUsers, users);
+            OnPropertyChanged(nameof(HasBlockedUsers));
+        }
+        catch (Exception ex)
+        {
+            BlockedError = $"黑名单加载失败：{ex.Message}";
+        }
+        finally
+        {
+            IsBlockedLoading = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task UnblockUserAsync(Bond.Services.Api.UserSearchDto? user)
+    {
+        if (user is null) return;
+        var error = await _inbox.UnblockUserAsync(user.Id).ConfigureAwait(true);
+        if (!string.IsNullOrWhiteSpace(error))
+        {
+            BlockedError = error;
+            return;
+        }
+        BlockedUsers.Remove(user);
+        OnPropertyChanged(nameof(HasBlockedUsers));
+    }
 
     /// <summary>暗色模式：切换即生效并写入本地。</summary>
     [ObservableProperty]

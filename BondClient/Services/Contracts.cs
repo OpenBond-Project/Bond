@@ -643,6 +643,27 @@ public interface IInboxService
 
     /// <summary>发送好友申请；成功返回 null，失败返回可直接展示的原因。</summary>
     Task<string?> SendFriendRequestAsync(long toUserId, string? message, CancellationToken ct = default);
+
+    /// <summary>我发出的、仍在等待对方处理的申请。</summary>
+    Task<IReadOnlyList<Bond.Services.Api.FriendRequestDto>> GetSentRequestsAsync(CancellationToken ct = default);
+
+    /// <summary>拉黑用户；成功返回 null。</summary>
+    Task<string?> BlockUserAsync(long userId, CancellationToken ct = default);
+
+    /// <summary>解除拉黑；成功返回 null。</summary>
+    Task<string?> UnblockUserAsync(long userId, CancellationToken ct = default);
+
+    /// <summary>黑名单列表。</summary>
+    Task<IReadOnlyList<Bond.Services.Api.UserSearchDto>> GetBlockedUsersAsync(CancellationToken ct = default);
+
+    /// <summary>设置好友备注；传空字符串清除。成功返回 null。</summary>
+    Task<string?> SetFriendRemarkAsync(long userId, string? remark, CancellationToken ct = default);
+
+    /// <summary>举报用户；成功返回 null。</summary>
+    Task<string?> ReportUserAsync(long userId, string reason, CancellationToken ct = default);
+
+    /// <summary>删除好友；成功返回 null。</summary>
+    Task<string?> RemoveFriendAsync(long userId, CancellationToken ct = default);
 }
 
 /// <summary>缩略图：带鉴权拉取 + 内存 LRU + 并发限制 + 204 回退。</summary>

@@ -3,6 +3,7 @@
              xmlns:suki="clr-namespace:SukiUI.Controls;assembly=SukiUI"
              xmlns:mi="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
              xmlns:vm="using:Bond.ViewModels"
+             xmlns:api="using:Bond.Services.Api"
              x:Class="Bond.Views.Pages.Settings.AccountSection"
              x:DataType="vm:SettingsPageViewModel">
 
@@ -65,6 +66,41 @@
                     <TextBlock Text="{Binding ChangePasswordButtonText}" FontSize="12.5"
                                Foreground="{DynamicResource BondOnAccent}" />
                 </Button>
+            </StackPanel>
+        </suki:GlassCard>
+
+        <!-- 隐私：黑名单 -->
+        <suki:GlassCard Background="{DynamicResource BondSurface}" BorderBrush="{DynamicResource BondBorder}" BorderThickness="1" IsOpaque="True" Padding="18">
+            <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Classes="h2" Text="隐私" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Classes="soft" Padding="10,4"
+                            Command="{Binding LoadBlockedUsersCommand}">
+                        <TextBlock Text="刷新" FontSize="11.5" />
+                    </Button>
+                </Grid>
+                <TextBlock Classes="meta" Text="被你拉黑的用户不会出现在好友搜索和好友列表中。"
+                           TextWrapping="Wrap" />
+                <TextBlock Classes="meta" Text="黑名单为空" IsVisible="{Binding !HasBlockedUsers}" />
+                <ItemsControl ItemsSource="{Binding BlockedUsers}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="api:UserSearchDto">
+                            <Grid ColumnDefinitions="*,Auto" Height="38">
+                                <StackPanel VerticalAlignment="Center" Spacing="1">
+                                    <TextBlock Text="{Binding DisplayName}" FontSize="12.5" />
+                                    <TextBlock Text="{Binding Username}" Classes="meta" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Classes="outline" Padding="10,4"
+                                        Content="解除拉黑"
+                                        Command="{Binding $parent[ItemsControl].((vm:SettingsPageViewModel)DataContext).UnblockUserCommand}"
+                                        CommandParameter="{Binding}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="{Binding BlockedError}" Classes="meta"
+                           Foreground="{DynamicResource BondError}"
+                           IsVisible="{Binding HasBlockedError}" TextWrapping="Wrap" />
             </StackPanel>
         </suki:GlassCard>
 

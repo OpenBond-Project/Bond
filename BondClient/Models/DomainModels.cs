@@ -738,9 +738,11 @@ public sealed class ChatPeer
     public required string UserId { get; init; }
     public required string DisplayName { get; init; }
     public string? AvatarUrl { get; init; }
+    public string? Remark { get; init; }
+    public bool Online { get; init; }
 
     public string Initial => string.IsNullOrEmpty(DisplayName) ? "?" : DisplayName[..1].ToUpperInvariant();
-    public string Subtitle => "好友 · 点击发起私聊";
+    public string Subtitle => Online ? "在线 · 点击发起私聊" : "好友 · 点击发起私聊";
 }
 
 /// <summary>会话（GET /api/chat/conversations 的一行；字段随推送实时更新）。</summary>

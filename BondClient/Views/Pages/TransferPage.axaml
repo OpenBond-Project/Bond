@@ -90,6 +90,21 @@
                             ToolTip.Tip="只显示下载会话">
                         <TextBlock Text="下载" FontSize="12" />
                     </Button>
+                    <Button Classes="tab" Classes.active="{Binding IsFilterPending}"
+                            Command="{Binding SetFilterCommand}" CommandParameter="Pending"
+                            ToolTip.Tip="好友发来、等待你接受的文件">
+                        <TextBlock Text="待接收" FontSize="12" />
+                    </Button>
+                    <Button Classes="tab" Classes.active="{Binding IsFilterInbox}"
+                            Command="{Binding SetFilterCommand}" CommandParameter="Inbox"
+                            ToolTip.Tip="已接收完成的文件">
+                        <TextBlock Text="收件箱" FontSize="12" />
+                    </Button>
+                    <Button Classes="tab" Classes.active="{Binding IsFilterHistory}"
+                            Command="{Binding SetFilterCommand}" CommandParameter="History"
+                            ToolTip.Tip="已完成、失败、取消或过期的传输">
+                        <TextBlock Text="历史" FontSize="12" />
+                    </Button>
                 </StackPanel>
 
                 <Border Grid.Row="1" Classes="rule" Margin="0" VerticalAlignment="Bottom" />

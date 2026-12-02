@@ -39,6 +39,17 @@ public partial class MainWindowViewModel
 
     public ObservableCollection<UserSearchDto> FriendSearchResults { get; } = [];
 
+    public ObservableCollection<FriendRequestDto> SentRequests { get; } = [];
+
+    [ObservableProperty]
+    private bool _showSentRequests;
+
+    public bool HasSentRequests => SentRequests.Count > 0;
+
+    public bool ShowSentEmpty => ShowSentRequests && !HasSentRequests;
+
+    public string SentSummaryText => HasSentRequests ? $"{SentRequests.Count} 条等待对方处理" : "没有等待处理的申请";
+
     public bool HasFriendSearchResults => FriendSearchResults.Count > 0;
 
     public bool HasFriendSearchError => !string.IsNullOrWhiteSpace(FriendSearchError);
@@ -72,6 +83,14 @@ public partial class MainWindowViewModel
 
     partial void OnIsInboxLoadingChanged(bool value) => RaiseInboxState();
 
+    partial void OnShowSentRequestsChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowPendingList));
+        OnPropertyChanged(nameof(ShowPendingItems));
+        OnPropertyChanged(nameof(ShowPendingEmpty));
+        RaiseInboxState();
+    }
+
     partial void OnInboxErrorChanged(string? value)
     {
         OnPropertyChanged(nameof(HasInboxError));
@@ -88,6 +107,12 @@ public partial class MainWindowViewModel
     public string InboxPendingText => InboxPendingCount > 9 ? "9+" : InboxPendingCount.ToString();
 
     public bool HasInboxItems => Inbox.Items.Count > 0;
+
+    public bool ShowPendingList => !ShowSentRequests;
+
+    public bool ShowPendingItems => ShowPendingList && HasInboxItems;
+
+    public bool ShowPendingEmpty => ShowPendingList && IsInboxEmpty;
 
     /// <summary>面板空着时的加载态（已有数据时的刷新只在头部显示进度，不盖住列表）。</summary>
     public bool ShowInboxLoading => IsInboxLoading && !HasInboxItems;
@@ -153,6 +178,41 @@ public partial class MainWindowViewModel
     private Task RefreshInbox() => RefreshInboxAsync(showLoading: true);
 
     [RelayCommand]
+    private void ShowPendingInbox()
+    {
+        ShowSentRequests = false;
+        RaiseInboxState();
+    }
+
+    [RelayCommand]
+    private async Task ShowSentInboxAsync()
+    {
+        ShowSentRequests = true;
+        await LoadSentRequestsAsync().ConfigureAwait(true);
+        RaiseInboxState();
+    }
+
+    private async Task LoadSentRequestsAsync()
+    {
+        try
+        {
+            var sent = await Inbox.GetSentRequestsAsync().ConfigureAwait(true);
+            SentRequests.Clear();
+            foreach (var item in sent) SentRequests.Add(item);
+        }
+        catch (Exception ex)
+        {
+            InboxError = "加载我发出的申请失败：" + ex.Message;
+        }
+        finally
+        {
+            OnPropertyChanged(nameof(HasSentRequests));
+            OnPropertyChanged(nameof(ShowSentEmpty));
+            OnPropertyChanged(nameof(SentSummaryText));
+        }
+    }
+
+    [RelayCommand]
     private async Task AcceptInboxItemAsync(InboxItem? item)
         => await ResolveInboxItemAsync(item, accept: true).ConfigureAwait(true);
 
@@ -170,6 +230,7 @@ public partial class MainWindowViewModel
         try
         {
             await Inbox.RefreshAsync().ConfigureAwait(true);
+            await LoadSentRequestsAsync().ConfigureAwait(true);
             InboxError = null;
         }
         catch (Exception ex)
@@ -298,6 +359,11 @@ public partial class MainWindowViewModel
         OnPropertyChanged(nameof(ShowInboxLoading));
         OnPropertyChanged(nameof(IsInboxEmpty));
         OnPropertyChanged(nameof(InboxSummaryText));
+        OnPropertyChanged(nameof(HasSentRequests));
+        OnPropertyChanged(nameof(ShowSentEmpty));
+        OnPropertyChanged(nameof(SentSummaryText));
+        OnPropertyChanged(nameof(ShowPendingItems));
+        OnPropertyChanged(nameof(ShowPendingEmpty));
 
         // 主构造函数里的旧成员（悬浮球/侧栏用）口径与收件箱一致
         OnPropertyChanged(nameof(PendingCount));

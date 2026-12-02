@@ -738,8 +738,10 @@ public sealed partial class HttpBondStore : IChatAttachmentDownloader
                 .Select(friend => new ChatPeer
                 {
                     UserId = string.IsNullOrEmpty(friend.UserId) ? friend.Id ?? "" : friend.UserId!,
-                    DisplayName = FirstNotEmpty(friend.Nickname, friend.Username) ?? "好友",
-                    AvatarUrl = friend.AvatarUrl
+                    DisplayName = FirstNotEmpty(friend.Remark, friend.Nickname, friend.Username) ?? "好友",
+                    AvatarUrl = friend.AvatarUrl,
+                    Remark = friend.Remark,
+                    Online = friend.Online
                 })
                 .Where(peer => !string.IsNullOrEmpty(peer.UserId))
                 .ToList();
@@ -2307,6 +2309,12 @@ public sealed partial class HttpBondStore : IChatAttachmentDownloader
 
         [JsonPropertyName("avatarUrl")]
         public string? AvatarUrl { get; set; }
+
+        [JsonPropertyName("remark")]
+        public string? Remark { get; set; }
+
+        [JsonPropertyName("online")]
+        public bool Online { get; set; }
     }
 
     // task-139：未读聚合 / 已读回执 / 会话内搜索的响应 DTO。

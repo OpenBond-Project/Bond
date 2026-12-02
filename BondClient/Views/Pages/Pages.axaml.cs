@@ -1434,6 +1434,7 @@ public partial class SettingsPage : UserControl
                 vm.InitProfileUi();
                 _ = vm.RefreshProfileAsync();
                 _ = vm.LoadRedeemSectionAsync();
+                _ = vm.LoadBlockedUsersAsync();
             }
 
             ApplyNavLayout(Bounds.Width);

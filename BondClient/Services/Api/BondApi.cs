@@ -291,8 +291,20 @@ public class FriendRequestDto
     [JsonPropertyName("fromUserId")] public long FromUserId { get; set; }
     [JsonPropertyName("fromUsername")] public string FromUsername { get; set; } = "";
     [JsonPropertyName("fromNickname")] public string FromNickname { get; set; } = "";
+    [JsonPropertyName("toUserId")] public long ToUserId { get; set; }
+    [JsonPropertyName("toUsername")] public string ToUsername { get; set; } = "";
+    [JsonPropertyName("toNickname")] public string ToNickname { get; set; } = "";
     [JsonPropertyName("message")] public string? Message { get; set; }
+    [JsonPropertyName("status")] public int Status { get; set; }
     [JsonPropertyName("createdAt")] public long? CreatedAt { get; set; }
+
+    [JsonIgnore]
+    public string ToDisplayName => string.IsNullOrWhiteSpace(ToNickname) ? ToUsername : ToNickname;
+
+    [JsonIgnore]
+    public string TimeText => CreatedAt is long ms
+        ? DateTimeOffset.FromUnixTimeMilliseconds(ms).LocalDateTime.ToString("MM-dd HH:mm")
+        : "";
 }
 
 public class UserSearchDto
